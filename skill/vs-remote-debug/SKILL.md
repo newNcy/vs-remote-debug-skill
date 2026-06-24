@@ -42,7 +42,11 @@ description: >
 >   - 命令：`Get-ChildItem -Path "$env:LOCALAPPDATA\Microsoft\VisualStudio" -Recurse -Filter "VSDebugRemote.dll" -ErrorAction SilentlyContinue`
 > - 如果未找到，说明插件未安装，执行安装：
 >   1. **确保所有 VS 进程已关闭**：执行 `Get-Process devenv -ErrorAction SilentlyContinue` 检查是否有 VS 进程在运行
->      - 如果有进程在运行，**提示用户关闭所有 Visual Studio 窗口**，等待用户确认后再继续
+>      - 如果有进程在运行，**提示用户正在等待其关闭所有 Visual Studio 窗口**，然后**循环轮询**（每 3 秒检测一次）直到所有 devenv 进程退出：
+>        ```powershell
+>        Write-Host "检测到 Visual Studio 正在运行，请关闭所有 VS 窗口..."; while (Get-Process devenv -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 3 }; Write-Host "Visual Studio 已全部关闭，继续安装。"
+>        ```
+>      - **不要中断流程等待用户确认**，持续检测直到 VS 自行关闭
 >      - 禁止在 VS 运行时安装插件，否则安装会失败
 >   2. 查找 VSIXInstaller.exe（在 `C:\Program Files*\Microsoft Visual Studio\2019\*\Common7\IDE\` 下搜索）
 >   3. 使用 VSIXInstaller 静默安装本 skill 的 `assets/vsix/VSDebugRemote.vsix`：
@@ -155,8 +159,23 @@ description: >
 ### 断点最佳实践
 
 - 使用 `lineContent`（代码文本）匹配断点位置，而非行号 — 避免代码修改后行号偏移问题
-- 设置单个断点后，自动在 VS 中打开对应文件并跳转到该行（`vs_open_file`），让用户直观看到断点位置
+- **添加断点后的跳转规则**：
+  - **单个断点**：添加成功后，调用 `vs_open_file` 跳转到该断点所在文件和行号，让用户直观看到断点位置
+  - **批量添加多个断点**：先依次添加所有断点，**全部完成后**，只对最后一个断点调用 `vs_open_file` 跳转（避免反复跳转造成闪烁）
 - 设置断点前，先用 `search_content` 搜索相关函数签名确认位置
+
+### 等待断点触发
+
+当用户设置好断点并开始调试（或附加进程）后，如果用户希望等待断点命中，AI 应**持续轮询** `vs_get_session_info` 检测调试器状态变化，而不是中断对话等待用户确认：
+
+1. 告知用户"正在持续监测断点触发，请操作程序触发断点..."
+2. **循环调用** `vs_get_session_info`（每 3 秒一次），检查返回的 `mode` / `state` 字段：
+   - 如果调试器处于 **运行状态**（`Running`），继续轮询
+   - 如果调试器进入 **中断模式**（`Break` / `AtBreak`），说明断点命中，停止轮询
+   - 如果调试会话 **结束**（`NotDebugging` / 无会话），停止轮询并告知用户
+3. 断点命中后，自动获取当前上下文（调用栈、局部变量），询问用户是否需要分析
+
+> **注意**：此轮询不需要添加新的 MCP 工具，完全复用现有的 `vs_get_session_info`。
 
 ### 进程附加
 
@@ -174,7 +193,7 @@ description: >
 
 1. **必须使用 MCP 工具** — 禁止直接通过 WebSocket 连接 VSDebugRemote
 2. **如果 MCP 工具不可用** — 提示用户重新加载 MCP 配置，不要尝试其他方式
-3. **添加断点后** — 自动打开文件并跳转到断点行，让用户直观确认
+3. **添加断点后跳转** — 单个断点立即跳转；批量添加时全部完成后只跳转到最后一个断点位置
 4. **自动连接** — 如果尚未连接，工具会自动发现并连接第一个 VS 实例
 
 ## 环境变量
@@ -202,7 +221,11 @@ description: >
 > **步骤 1：卸载 VS 插件**
 >
 > - **确保所有 VS 进程已关闭**：执行 `Get-Process devenv -ErrorAction SilentlyContinue` 检查
->   - 如果有进程在运行，**提示用户关闭所有 Visual Studio 窗口**，等待用户确认后再继续
+>   - 如果有进程在运行，**提示用户正在等待其关闭所有 Visual Studio 窗口**，然后**循环轮询**（每 3 秒检测一次）直到所有 devenv 进程退出：
+>     ```powershell
+>     Write-Host "检测到 Visual Studio 正在运行，请关闭所有 VS 窗口..."; while (Get-Process devenv -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 3 }; Write-Host "Visual Studio 已全部关闭，继续卸载。"
+>     ```
+>   - **不要中断流程等待用户确认**，持续检测直到 VS 自行关闭
 > - 查找 VSIXInstaller.exe（在 `C:\Program Files*\Microsoft Visual Studio\2019\*\Common7\IDE\` 下搜索）
 > - 从插件目录的 `extension.vsixmanifest` 中读取实际的 Extension ID（Identity Id 属性）
 > - 使用读取到的 ID 执行静默卸载：`& "<VSIXInstaller路径>" /quiet /uninstall:"<实际ExtensionID>"`

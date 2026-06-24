@@ -553,19 +553,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const response = await sendRequest(wsMethod, params);
 
     if (response.success) {
-      // 添加断点成功后，自动在 VS 中打开文件并跳转到断点行
-      if (name === "vs_add_breakpoint" && response.result) {
-        const filePath = args?.fileFullPath || response.result?.file;
-        const line = response.result?.line || response.result?.lineNumber || 1;
-        if (filePath) {
-          try {
-            await sendRequest("open_file", { fileFullPath: filePath, line });
-          } catch (e) {
-            // 打开文件失败不影响断点结果
-          }
-        }
-      }
-
       return {
         content: [{
           type: "text",
