@@ -1,0 +1,15 @@
+node_modules/
+package-lock.json
+*.map
+$null
+.vs/
+source/**/bin/
+source/**/obj/
+source/**/packages/
+*.user
+*.suo
+*.db
+*.cache
+*.resources
+
+

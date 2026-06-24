@@ -1,0 +1,14 @@
+{
+  "name": "vsdebug-remote-mcp",
+  "version": "1.0.0",
+  "description": "MCP Server bridge for VSDebugRemote - allows CodeBuddy to control VS debugger via MCP protocol",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "ws": "^8.16.0"
+  }
+}
